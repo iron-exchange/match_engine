@@ -4,27 +4,36 @@
 - 核心依赖 PostgreSQL（NOTIFY/LISTEN + advisory lock + 行锁）。
 - 无 Redis/MQ/定时器；订单入库即触发撮合。
 - 多副本可并发运行，symbol 级互斥。
-- 增加 LISTEN 心跳与低频兜底轻拉，防止 NOTIFY 偶发丢失。 
+- 增加 LISTEN 心跳与低频兜底轻拉，防止 NOTIFY 偶发丢失。
 
 ## 目录结构
 
-- `schema.sql`：数据库表/触发器/撮合函数。
-- `cmd/matcher/`：撮合守护进程，监听 PG 通知并调用撮合函数。
-- `cmd/load/`：压测/造数工具，批量插入买/卖订单。
+- `matcher/`：撮合守护进程入口与业务代码（config、service、main）。
+- `load/`：压测/造数工具，批量插入买/卖订单。
+- `sql/`：数据库相关文件
+  - `schema.sql`：表/触发器/存储过程
+  - `docker-compose.yml`：一键启动 PostgreSQL（默认 5432:5432，用户/密码 postgres/postgres，库 matching_engine）
+  - `Dockerfile`：构建数据库镜像的示例（可选）
 - `go.mod`：Go 模块声明和依赖。
 
 ## 快速开始
 
 1) 准备数据库
 ```bash
-psql -d matching_engine -f schema.sql
+# 方式 A：本机已有 PostgreSQL
+psql -d matching_engine -f sql/schema.sql
 # 如未创建库： createdb matching_engine
+
+# 方式 B：docker-compose 快速起库
+cd sql
+docker-compose up -d
+# 默认 DSN: postgres://postgres:postgres@localhost:5432/matching_engine?sslmode=disable
 ```
 
 2) 运行撮合进程（可多副本）
 ```bash
 export PG_DSN="postgres://postgres:postgres@localhost:5432/matching_engine?sslmode=disable"
-go run ./cmd/matcher
+go run ./matcher
 ```
 
 3) 插入订单触发撮合（示例）
@@ -37,10 +46,8 @@ INSERT INTO orders(symbol, side, price, quantity, remaining) VALUES ('BTC-USDT',
 4) 批量造单压测
 ```bash
 export PG_DSN="postgres://postgres:postgres@localhost:5432/matching_engine?sslmode=disable"
-go run ./cmd/load -n 1000 -buy      # 1000 买单
-
-export PG_DSN="postgres://postgres:postgres@localhost:5432/matching_engine?sslmode=disable"
-go run ./cmd/load -n 1000 -buy=false # 1000 卖单
+go run ./load -n 1000 -buy       # 1000 买单
+go run ./load -n 1000 -buy=false # 1000 卖单
 ```
 
 ## 核心原理
